@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#123b35">
+  <title>Publisher Hub — Monthly Report</title>
+  <style>
+    :root { color-scheme: light; --ink:#18332f; --muted:#647873; --line:#dce7e3; --brand:#176b5b; --bg:#f3f7f5; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+    header { background:#123b35; color:white; padding:25px 18px 28px; }
+    header .inner, main { max-width:620px; margin:auto; }
+    .eyebrow { opacity:.78; font-size:13px; letter-spacing:.08em; text-transform:uppercase; }
+    h1 { margin:5px 0 3px; font-size:25px; }
+    header p { margin:0; color:#d5e8e2; font-size:14px; }
+    main { padding:20px 14px 40px; }
+    .card { background:white; border:1px solid var(--line); border-radius:17px; padding:20px; box-shadow:0 5px 20px #163c3210; }
+    .intro { margin:0 0 18px; color:var(--muted); font-size:14px; }
+    label { display:block; font-weight:650; margin:15px 0 6px; font-size:14px; }
+    input, textarea { width:100%; border:1px solid #cbd9d4; border-radius:10px; padding:12px 13px; font:inherit; color:var(--ink); background:#fff; }
+    input:focus, textarea:focus { outline:3px solid #176b5b22; border-color:var(--brand); }
+    textarea { min-height:95px; resize:vertical; }
+    .hint { color:var(--muted); font-size:12px; margin-top:5px; }
+    button { width:100%; border:0; border-radius:11px; padding:13px 16px; font:650 16px system-ui,sans-serif; cursor:pointer; }
+    .primary { background:var(--brand); color:white; margin-top:20px; }
+    .secondary { background:#edf4f1; color:var(--ink); margin-top:9px; }
+    button:disabled { opacity:.55; cursor:not-allowed; }
+    .notice { border-radius:10px; padding:12px 13px; margin:0 0 15px; font-size:14px; display:none; }
+    .error { background:#fff0ef; color:#9b2922; border:1px solid #f1cbc7; }
+    .success { background:#edf8f1; color:#17603a; border:1px solid #cce8d5; }
+    .preview { background:#f5f8f7; border:1px solid var(--line); border-radius:12px; padding:14px; margin-top:16px; display:none; }
+    .preview p { margin:5px 0; }
+    .preview strong { display:inline-block; min-width:125px; }
+    footer { text-align:center; color:var(--muted); font-size:12px; padding:18px; }
+  </style>
+</head>
+<body>
+<header>
+  <div class="inner">
+    <div class="eyebrow">Publisher Hub</div>
+    <h1>Monthly Report</h1>
+    <p>Submit or update your monthly field service report.</p>
+  </div>
+</header>
+<main>
+  <section class="card">
+    <div id="notice" class="notice" role="status" aria-live="polite"></div>
+    <p class="intro">Enter your report details below. Please review the preview before submitting.</p>
+
+    <form id="reportForm">
+      <label for="month">Reporting month</label>
+      <input id="month" type="month" required>
+
+      <label for="hours">Hours</label>
+      <input id="hours" type="number" min="0" max="300" step="0.25" inputmode="decimal" placeholder="e.g. 12" required>
+      <div class="hint">Enter a number from 0 to 300.</div>
+
+      <label for="studies">Bible studies</label>
+      <input id="studies" type="number" min="0" max="200" step="1" inputmode="numeric" placeholder="e.g. 2" required>
+
+      <label for="notes">Notes (optional)</label>
+      <textarea id="notes" maxlength="1000" placeholder="Optional notes, up to 1000 characters"></textarea>
+
+      <button class="primary" id="previewButton" type="submit">Preview report</button>
+    </form>
+
+    <div class="preview" id="preview">
+      <h3 style="margin:0 0 10px">Review your report</h3>
+      <p><strong>Month:</strong> <span id="pMonth"></span></p>
+      <p><strong>Hours:</strong> <span id="pHours"></span></p>
+      <p><strong>Bible studies:</strong> <span id="pStudies"></span></p>
+      <p><strong>Notes:</strong> <span id="pNotes"></span></p>
+      <button class="primary" id="confirmButton" type="button">Confirm and submit</button>
+      <button class="secondary" id="editButton" type="button">Go back and edit</button>
+    </div>
+  </section>
+</main>
+<footer>Publisher Hub · Keep your personal report link private.</footer>
+
+<script>
+(() => {
+  // Replace this placeholder with your Supabase Publishable key.
+  const SUPABASE_PUBLISHABLE_KEY = "PASTE_YOUR_SUPABASE_PUBLISHABLE_KEY_HERE";
+  const SUBMIT_URL = "https://uufkumdyypttvuhzvxoz.supabase.co/functions/v1/submit-report";
+
+  const token = decodeURIComponent((location.hash || "").slice(1).trim());
+  const form = document.getElementById("reportForm");
+  const preview = document.getElementById("preview");
+  const notice = document.getElementById("notice");
+  const confirmButton = document.getElementById("confirmButton");
+
+  const monthInput = document.getElementById("month");
+  const now = new Date();
+  monthInput.value = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`;
+
+  function showNotice(message, kind) {
+    notice.textContent = message;
+    notice.className = `notice ${kind}`;
+    notice.style.display = "block";
+  }
+
+  if (!token || token.length < 32 || token.length > 256) {
+    form.querySelectorAll("input, textarea, button").forEach(el => el.disabled = true);
+    showNotice("This report link is missing or invalid. Please ask your congregation administrator for a new personal report link.", "error");
+    return;
+  }
+
+  if (SUPABASE_PUBLISHABLE_KEY === "PASTE_YOUR_SUPABASE_PUBLISHABLE_KEY_HERE") {
+    form.querySelectorAll("input, textarea, button").forEach(el => el.disabled = true);
+    showNotice("The report page has not been configured yet. Please contact the administrator.", "error");
+    return;
+  }
+
+  let reportData = null;
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const hours = Number(document.getElementById("hours").value);
+    const studies = Number(document.getElementById("studies").value);
+    const month = monthInput.value;
+    const notes = document.getElementById("notes").value.trim();
+
+    if (!month || !Number.isFinite(hours) || hours < 0 || hours > 300 ||
+        !Number.isInteger(studies) || studies < 0 || studies > 200) {
+      showNotice("Please check the month, hours, and Bible studies values.", "error");
+      return;
+    }
+
+    reportData = {
+      reporting_month: `${month}-01`,
+      hours,
+      bible_studies: studies,
+      notes: notes || null
+    };
+
+    document.getElementById("pMonth").textContent = month;
+    document.getElementById("pHours").textContent = String(hours);
+    document.getElementById("pStudies").textContent = String(studies);
+    document.getElementById("pNotes").textContent = notes || "—";
+    notice.style.display = "none";
+    preview.style.display = "block";
+    form.style.display = "none";
+  });
+
+  document.getElementById("editButton").addEventListener("click", () => {
+    preview.style.display = "none";
+    form.style.display = "block";
+  });
+
+  confirmButton.addEventListener("click", async () => {
+    if (!reportData) return;
+    confirmButton.disabled = true;
+    confirmButton.textContent = "Submitting…";
+
+    try {
+      const response = await fetch(SUBMIT_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "apikey": SUPABASE_PUBLISHABLE_KEY
+        },
+        body: JSON.stringify({ token, ...reportData })
+      });
+
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success === false || result.error) {
+        throw new Error(result.error || result.message || `Submission failed (${response.status}).`);
+      }
+
+      preview.style.display = "none";
+      showNotice("Your report was submitted successfully. You may close this page.", "success");
+    } catch (error) {
+      showNotice(error.message || "Could not submit the report. Please try again or contact your administrator.", "error");
+      confirmButton.disabled = false;
+      confirmButton.textContent = "Confirm and submit";
+    }
+  });
+})();
+</script>
+</body>
+</html>
