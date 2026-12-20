@@ -47,30 +47,41 @@
   <section class="card">
     <div id="notice" class="notice" role="status" aria-live="polite"></div>
     <p class="intro">Enter your report details below. Please review the preview before submitting.</p>
-
     <form id="reportForm">
+      <p id="publisherLabel" class="intro" style="font-weight:650"></p>
       <label for="month">Reporting month</label>
       <input id="month" type="month" required>
 
-      <label for="hours">Hours</label>
-      <input id="hours" type="number" min="0" max="300" step="0.25" inputmode="decimal" placeholder="e.g. 12" required>
-      <div class="hint">Enter a number from 0 to 300.</div>
+      <label>Did you participate in the ministry this month?</label>
+      <label style="font-weight:400"><input type="radio" name="participated" value="yes" required style="width:auto"> Yes</label>
+      <label style="font-weight:400"><input type="radio" name="participated" value="no" required style="width:auto"> No</label>
+
+      <div id="apWrap" style="display:none">
+        <label style="font-weight:600"><input id="ap" type="checkbox" style="width:auto"> I served as an auxiliary pioneer this month</label>
+      </div>
+
+      <div id="hoursWrap" style="display:none">
+        <label for="hours">Hours</label>
+        <input id="hours" type="number" min="0" max="300" step="0.25" inputmode="decimal" placeholder="e.g. 12">
+        <div class="hint">Enter a number from 0 to 300.</div>
+      </div>
 
       <label for="studies">Bible studies</label>
       <input id="studies" type="number" min="0" max="200" step="1" inputmode="numeric" placeholder="e.g. 2" required>
 
-      <label for="notes">Notes (optional)</label>
-      <textarea id="notes" maxlength="1000" placeholder="Optional notes, up to 1000 characters"></textarea>
-
+      <label for="notes">Remarks (optional)</label>
+      <textarea id="notes" maxlength="1000" placeholder="Optional remarks, up to 1000 characters"></textarea>
       <button class="primary" id="previewButton" type="submit">Preview report</button>
     </form>
 
     <div class="preview" id="preview">
       <h3 style="margin:0 0 10px">Review your report</h3>
       <p><strong>Month:</strong> <span id="pMonth"></span></p>
-      <p><strong>Hours:</strong> <span id="pHours"></span></p>
+      <p><strong>Participation:</strong> <span id="pParticipation"></span></p>
+      <p id="pApRow"><strong>Auxiliary pioneer:</strong> <span id="pAp"></span></p>
+      <p id="pHoursRow"><strong>Hours:</strong> <span id="pHours"></span></p>
       <p><strong>Bible studies:</strong> <span id="pStudies"></span></p>
-      <p><strong>Notes:</strong> <span id="pNotes"></span></p>
+      <p><strong>Remarks:</strong> <span id="pNotes"></span></p>
       <button class="primary" id="confirmButton" type="button">Confirm and submit</button>
       <button class="secondary" id="editButton" type="button">Go back and edit</button>
     </div>
@@ -80,62 +91,103 @@
 
 <script>
 (() => {
-  // Replace this placeholder with your Supabase Publishable key.
-  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_Ikknry4P7nM2YS-6-BsebA__GZ-61Tm ";
+  // Keep your existing Supabase publishable key here; do not use a service-role key.
+  const SUPABASE_PUBLISHABLE_KEY = "PASTE_YOUR_SUPABASE_PUBLISHABLE_KEY_HERE";
   const SUBMIT_URL = "https://uufkumdyypttvuhzvxoz.supabase.co/functions/v1/submit-report";
-
   const token = decodeURIComponent((location.hash || "").slice(1).trim());
   const form = document.getElementById("reportForm");
   const preview = document.getElementById("preview");
   const notice = document.getElementById("notice");
   const confirmButton = document.getElementById("confirmButton");
-
   const monthInput = document.getElementById("month");
+  const apInput = document.getElementById("ap");
+  const hoursInput = document.getElementById("hours");
+  const apWrap = document.getElementById("apWrap");
+  const hoursWrap = document.getElementById("hoursWrap");
+  let isRegularPioneer = false;
+  let reportData = null;
+
   const now = new Date();
   monthInput.value = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`;
-
   function showNotice(message, kind) {
     notice.textContent = message;
     notice.className = `notice ${kind}`;
     notice.style.display = "block";
   }
+  function setBusy(busy) {
+    form.querySelectorAll("input, textarea, button").forEach(el => el.disabled = busy);
+  }
+  async function loadPublisherSettings() {
+    const month = monthInput.value;
+    if (!month) return;
+    const response = await fetch(SUBMIT_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "apikey": SUPABASE_PUBLISHABLE_KEY },
+      body: JSON.stringify({ action: "load", token, reporting_month: `${month}-01` })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || result.error) throw new Error(result.error || "Unable to load report settings.");
+    isRegularPioneer = result.is_regular_pioneer === true;
+    document.getElementById("publisherLabel").textContent = result.publisher_name ? `Publisher: ${result.publisher_name}` : "";
+    apWrap.style.display = isRegularPioneer ? "none" : "block";
+    if (isRegularPioneer) apInput.checked = false;
+    updateHoursVisibility();
+  }
+  function updateHoursVisibility() {
+    const show = isRegularPioneer || apInput.checked;
+    hoursWrap.style.display = show ? "block" : "none";
+    hoursInput.required = show;
+    if (!show) hoursInput.value = "";
+  }
 
   if (!token || token.length < 32 || token.length > 256) {
-    form.querySelectorAll("input, textarea, button").forEach(el => el.disabled = true);
+    setBusy(true);
     showNotice("This report link is missing or invalid. Please ask your congregation administrator for a new personal report link.", "error");
     return;
   }
-
   if (SUPABASE_PUBLISHABLE_KEY === "PASTE_YOUR_SUPABASE_PUBLISHABLE_KEY_HERE") {
-    form.querySelectorAll("input, textarea, button").forEach(el => el.disabled = true);
+    setBusy(true);
     showNotice("The report page has not been configured yet. Please contact the administrator.", "error");
     return;
   }
 
-  let reportData = null;
+  loadPublisherSettings().catch(error => {
+    setBusy(true);
+    showNotice(error.message || "Unable to verify this report link.", "error");
+  });
+  monthInput.addEventListener("change", async () => {
+    try { await loadPublisherSettings(); }
+    catch (error) { showNotice(error.message || "Unable to load this month's report settings.", "error"); }
+  });
+  apInput.addEventListener("change", updateHoursVisibility);
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    const hours = Number(document.getElementById("hours").value);
+    const participation = form.querySelector('input[name="participated"]:checked');
+    const participated = participation?.value === "yes";
     const studies = Number(document.getElementById("studies").value);
     const month = monthInput.value;
     const notes = document.getElementById("notes").value.trim();
+    const isAp = !isRegularPioneer && apInput.checked;
+    const needsHours = isRegularPioneer || isAp;
+    const hours = needsHours ? Number(hoursInput.value) : null;
 
-    if (!month || !Number.isFinite(hours) || hours < 0 || hours > 300 ||
-        !Number.isInteger(studies) || studies < 0 || studies > 200) {
-      showNotice("Please check the month, hours, and Bible studies values.", "error");
+    if (!participation || !month || !Number.isInteger(studies) || studies < 0 || studies > 200 ||
+        (needsHours && (!hoursInput.value || !Number.isFinite(hours) || hours < 0 || hours > 300))) {
+      showNotice("Please check participation, hours (if applicable), and Bible studies.", "error");
       return;
     }
-
     reportData = {
-      reporting_month: `${month}-01`,
-      hours,
-      bible_studies: studies,
-      notes: notes || null
+      reporting_month: `${month}-01`, participated,
+      is_auxiliary_pioneer: isAp, hours,
+      bible_studies: studies, notes: notes || null
     };
-
     document.getElementById("pMonth").textContent = month;
-    document.getElementById("pHours").textContent = String(hours);
+    document.getElementById("pParticipation").textContent = participated ? "Yes" : "No";
+    document.getElementById("pApRow").style.display = isRegularPioneer ? "none" : "block";
+    document.getElementById("pAp").textContent = isAp ? "Yes" : "No";
+    document.getElementById("pHoursRow").style.display = needsHours ? "block" : "none";
+    document.getElementById("pHours").textContent = needsHours ? String(hours) : "—";
     document.getElementById("pStudies").textContent = String(studies);
     document.getElementById("pNotes").textContent = notes || "—";
     notice.style.display = "none";
@@ -147,27 +199,18 @@
     preview.style.display = "none";
     form.style.display = "block";
   });
-
   confirmButton.addEventListener("click", async () => {
     if (!reportData) return;
     confirmButton.disabled = true;
     confirmButton.textContent = "Submitting…";
-
     try {
       const response = await fetch(SUBMIT_URL, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "apikey": SUPABASE_PUBLISHABLE_KEY
-        },
+        headers: { "Content-Type": "application/json", "apikey": SUPABASE_PUBLISHABLE_KEY },
         body: JSON.stringify({ token, ...reportData })
       });
-
       const result = await response.json().catch(() => ({}));
-      if (!response.ok || result.success === false || result.error) {
-        throw new Error(result.error || result.message || `Submission failed (${response.status}).`);
-      }
-
+      if (!response.ok || result.success !== true || result.error) throw new Error(result.error || `Submission failed (${response.status}).`);
       preview.style.display = "none";
       showNotice("Your report was submitted successfully. You may close this page.", "success");
     } catch (error) {
